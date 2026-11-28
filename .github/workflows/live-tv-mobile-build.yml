@@ -155,12 +155,16 @@ jobs:
 
       - name: Rename APKs
         run: |
+          set -euo pipefail
           mkdir -p out
+          # The file names include the ABI because the in-app updater picks the APK for the
+          # phone's own processor by looking for that ABI string in the name. Without it every
+          # phone fell back to the first file, which is the 32-bit build.
           for apk in mobile/androidApp/build/outputs/apk/full/release/*.apk; do
             name="$(basename "${apk}")"
             case "${name}" in
-              *arm64-v8a*)   cp "${apk}" out/Nuvio-LiveTV-Android-phone.apk ;;
-              *armeabi-v7a*) cp "${apk}" out/Nuvio-LiveTV-Android-older-32bit.apk ;;
+              *arm64-v8a*)   cp "${apk}" out/Nuvio-LiveTV-Android-phone-arm64-v8a.apk ;;
+              *armeabi-v7a*) cp "${apk}" out/Nuvio-LiveTV-Android-older-32bit-armeabi-v7a.apk ;;
               *x86_64*)      cp "${apk}" out/Nuvio-LiveTV-Android-x86_64.apk ;;
               *x86*)         cp "${apk}" out/Nuvio-LiveTV-Android-x86.apk ;;
               *)             cp "${apk}" "out/${name}" ;;
@@ -170,7 +174,7 @@ jobs:
           # The APK must carry the same version as its release tag, or the in-app update check will
           # either nag forever or never fire. Stop here rather than publish a broken release.
           aapt="$(ls -d "${ANDROID_HOME}"/build-tools/*/aapt | sort -V | tail -n 1)"
-          "${aapt}" dump badging "out/Nuvio-LiveTV-Android-phone.apk" > badging.txt
+          "${aapt}" dump badging "out/Nuvio-LiveTV-Android-phone-arm64-v8a.apk" > badging.txt
           if ! grep -q "versionName='${APP_VERSION_NAME}'" badging.txt; then
             echo "::error::The APK says $(grep -o "versionName='[^']*'" badging.txt | head -1), expected versionName='${APP_VERSION_NAME}'."
             exit 1
