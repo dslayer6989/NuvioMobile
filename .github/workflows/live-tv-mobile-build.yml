@@ -120,19 +120,30 @@ jobs:
             echo "NUVIO_RELEASE_KEY_PASSWORD=${password}"
           } > local.properties
 
+      - name: Raise the Android version code
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          # Android refuses to install an APK whose version code is lower than the installed one,
+          # and the code comes only from this file. Raise it every build so each update installs.
+          version_file="iosApp/Configuration/Version.xcconfig"
+          code="$((145 + GITHUB_RUN_NUMBER))"
+          sed -i -E "s/^CURRENT_PROJECT_VERSION[[:space:]]*=.*/CURRENT_PROJECT_VERSION=${code}/" "${version_file}"
+          grep "CURRENT_PROJECT_VERSION" "${version_file}"
+          test "$(sed -nE 's/^CURRENT_PROJECT_VERSION[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' "${version_file}")" = "${code}"
+
       - name: Build APKs
         working-directory: mobile
         run: |
           # The build number IS the app's version, so the app and its release tag always agree on
           # which build is newer (the in-app update check compares exactly those two strings).
           # 0.7.x is above every version the Live TV app has shipped with, so installing this
-          # build over an older one is an upgrade; the version code keeps rising too.
+          # build over an older one is an upgrade. The version code was raised in the step above.
           version_name="0.7.${GITHUB_RUN_NUMBER}"
-          version_code="$((145 + GITHUB_RUN_NUMBER))"
           echo "APP_VERSION_NAME=${version_name}" >> "${GITHUB_ENV}"
-          echo "This build is version ${version_name} (version code ${version_code})."
+          echo "This build is version ${version_name}."
           args=(:androidApp:assembleFullRelease -Pnuvio.android.distribution=full -Pnuvio.android.applicationId=com.nuvio.app.livetv
-            -Pnuvio.app.versionName="${version_name}" -Pnuvio.app.versionCode="${version_code}" --stacktrace)
+            -Pnuvio.app.versionName="${version_name}" --stacktrace)
           if ./gradlew "${args[@]}"; then
             exit 0
           fi
