@@ -2,11 +2,14 @@
 # Gives the iOS app its own identity: "Nuvio Live TV", bundle ID com.wgdively.nuvio.livetv.
 # Runs AFTER the Live TV patch is applied, from the root of the Nuvio Mobile checkout.
 # Kept out of the patch on purpose, so upstream updates can't break it.
-# Usage: ios-identity.sh [apple-team-id] [build-number]
+# Usage: ios-identity.sh [apple-team-id] [build-number] [marketing-version]
+# The marketing version is the Android app's version (0.7.8). The app's in-app update check
+# compares it with a release tag, so both must be the same string.
 set -euo pipefail
 
 team="${1:-}"
 build="${2:-}"
+marketing="${3:-}"
 proj=iosApp/iosApp.xcodeproj/project.pbxproj
 plist=iosApp/iosApp/Info.plist
 version=iosApp/Configuration/Version.xcconfig
@@ -22,6 +25,14 @@ fi
 
 if [[ -n "$build" ]]; then
   perl -pi -e "s/^CURRENT_PROJECT_VERSION\\s*=.*/CURRENT_PROJECT_VERSION=${build}/" "$version"
+fi
+
+if [[ -n "$marketing" ]]; then
+  if [[ ! "$marketing" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "::error::The iOS marketing version must look like 0.7.8, but got '${marketing}'."
+    exit 1
+  fi
+  perl -pi -e "s/^MARKETING_VERSION\\s*=.*/MARKETING_VERSION=${marketing}/" "$version"
 fi
 
 PB=/usr/libexec/PlistBuddy

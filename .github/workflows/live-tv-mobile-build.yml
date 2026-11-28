@@ -123,7 +123,16 @@ jobs:
       - name: Build APKs
         working-directory: mobile
         run: |
-          args=(:androidApp:assembleFullRelease -Pnuvio.android.distribution=full -Pnuvio.android.applicationId=com.nuvio.app.livetv --stacktrace)
+          # The build number IS the app's version, so the app and its release tag always agree on
+          # which build is newer (the in-app update check compares exactly those two strings).
+          # 0.7.x is above every version the Live TV app has shipped with, so installing this
+          # build over an older one is an upgrade; the version code keeps rising too.
+          version_name="0.7.${GITHUB_RUN_NUMBER}"
+          version_code="$((145 + GITHUB_RUN_NUMBER))"
+          echo "APP_VERSION_NAME=${version_name}" >> "${GITHUB_ENV}"
+          echo "This build is version ${version_name} (version code ${version_code})."
+          args=(:androidApp:assembleFullRelease -Pnuvio.android.distribution=full -Pnuvio.android.applicationId=com.nuvio.app.livetv
+            -Pnuvio.app.versionName="${version_name}" -Pnuvio.app.versionCode="${version_code}" --stacktrace)
           if ./gradlew "${args[@]}"; then
             exit 0
           fi
@@ -147,6 +156,15 @@ jobs:
             esac
           done
           ls -la out
+          # The APK must carry the same version as its release tag, or the in-app update check will
+          # either nag forever or never fire. Stop here rather than publish a broken release.
+          aapt="$(ls -d "${ANDROID_HOME}"/build-tools/*/aapt | sort -V | tail -n 1)"
+          "${aapt}" dump badging "out/Nuvio-LiveTV-Android-phone.apk" > badging.txt
+          if ! grep -q "versionName='${APP_VERSION_NAME}'" badging.txt; then
+            echo "::error::The APK says $(grep -o "versionName='[^']*'" badging.txt | head -1), expected versionName='${APP_VERSION_NAME}'."
+            exit 1
+          fi
+          echo "APK version confirmed: ${APP_VERSION_NAME}"
 
       - name: Upload APKs
         uses: actions/upload-artifact@v7
@@ -178,7 +196,7 @@ jobs:
           start_child() {
             local runner="$1"
             local title="iOS build for run ${parent} on ${runner}"
-            gh workflow run live-tv-ios-build.yml --ref main -f runner="${runner}" -f build_number="${build_number}" -f parent_run="${parent}" >&2
+            gh workflow run live-tv-ios-build.yml --ref main -f runner="${runner}" -f build_number="${build_number}" -f marketing_version="0.7.${build_number}" -f parent_run="${parent}" >&2
             local id=""
             for _ in $(seq 1 30); do
               sleep 5
@@ -300,7 +318,7 @@ jobs:
 
       - name: Set the iOS app name, IDs, team and build number
         working-directory: mobile
-        run: bash "${GITHUB_WORKSPACE}/fork/.github/livetv/ios-identity.sh" "${APPLE_TEAM_ID}" "$((1000 + GITHUB_RUN_NUMBER))"
+        run: bash "${GITHUB_WORKSPACE}/fork/.github/livetv/ios-identity.sh" "${APPLE_TEAM_ID}" "$((1000 + GITHUB_RUN_NUMBER))" "0.7.${GITHUB_RUN_NUMBER}"
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -393,5 +411,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          tag="mobile-build-${GITHUB_RUN_NUMBER}"
-          gh release create "${tag}" dist/* --title "Nuvio Live TV Mobile — build ${GITHUB_RUN_NUMBER}" --notes-file .github/livetv/release-notes.md --target "${GITHUB_SHA}" --latest
+          # Tagged with the app's own version (v0.7.8): that is the string the in-app update check
+          # compares against, so the tag and the installed app must always match.
+          tag="v${APP_VERSION_NAME:-0.7.${GITHUB_RUN_NUMBER}}"
+          gh release create "${tag}" dist/* --title "Nuvio Live TV Mobile — ${tag#v}" --notes-file .github/livetv/release-notes.md --target "${GITHUB_SHA}" --latest

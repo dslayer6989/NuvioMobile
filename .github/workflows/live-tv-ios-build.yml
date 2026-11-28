@@ -18,6 +18,10 @@ on:
         description: Build number of the main run
         required: true
         type: string
+      marketing_version:
+        description: Version reported to the user (0.7.8); must match the release tag
+        required: false
+        type: string
       parent_run:
         description: ID of the main run that started this one
         required: true
@@ -38,6 +42,7 @@ jobs:
     timeout-minutes: 120
     env:
       BUILD_NUMBER: ${{ inputs.build_number }}
+      MARKETING_VERSION: ${{ inputs.marketing_version || format('0.7.{0}', inputs.build_number) }}
       RUNNER_NAME_INPUT: ${{ inputs.runner }}
       GRADLE_OPTS: -Dfile.encoding=UTF-8
       IOS_CONFIGURATION: Release
@@ -70,7 +75,7 @@ jobs:
 
       - name: Set the iOS app name and IDs
         working-directory: mobile
-        run: bash "${GITHUB_WORKSPACE}/fork/.github/livetv/ios-identity.sh" "" "$((1000 + BUILD_NUMBER))"
+        run: bash "${GITHUB_WORKSPACE}/fork/.github/livetv/ios-identity.sh" "" "$((1000 + BUILD_NUMBER))" "${MARKETING_VERSION}"
 
       - name: Set up Java
         uses: actions/setup-java@v5
