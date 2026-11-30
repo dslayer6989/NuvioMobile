@@ -38,6 +38,9 @@ jobs:
     timeout-minutes: 120
     env:
       BUILD_NUMBER: ${{ inputs.build_number }}
+      # Derived here, not passed in: this workflow is dispatched with --ref main, so it must work
+      # with the inputs main already knows. Must stay equal to the Android app's version.
+      MARKETING_VERSION: 0.7.${{ inputs.build_number }}
       RUNNER_NAME_INPUT: ${{ inputs.runner }}
       GRADLE_OPTS: -Dfile.encoding=UTF-8
       IOS_CONFIGURATION: Release
@@ -70,7 +73,7 @@ jobs:
 
       - name: Set the iOS app name and IDs
         working-directory: mobile
-        run: bash "${GITHUB_WORKSPACE}/fork/.github/livetv/ios-identity.sh" "" "$((1000 + BUILD_NUMBER))"
+        run: bash "${GITHUB_WORKSPACE}/fork/.github/livetv/ios-identity.sh" "" "$((1000 + BUILD_NUMBER))" "${MARKETING_VERSION}"
 
       - name: Set up Java
         uses: actions/setup-java@v5
