@@ -50,13 +50,6 @@ jobs:
     env:
       KEYSTORE_BASE64: ${{ secrets.LIVE_TV_KEYSTORE_BASE64 }}
       KEYSTORE_PASSWORD: ${{ secrets.LIVE_TV_KEYSTORE_PASSWORD }}
-      # Upstream's gradle.properties asks for 12 GB for Gradle and 8 GB for the Kotlin daemon,
-      # but a GitHub runner only has 16 GB. Under that pressure the runner can be killed and the
-      # job stops with "The hosted runner lost communication with the server", with no build log
-      # saved at all (that is what happened in run 47215264462, inside R8).
-      # These env vars override the -Xmx values above (see the "Use memory that fits" step).
-      GRADLE_JVMARGS: -Xmx6g -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8
-      KOTLIN_DAEMON_JVMARGS: -Xmx2g
     steps:
       # Leave persist-credentials at its default: Nuvio's repositories list sub-projects
       # (such as libass-android) without addresses, so git's clean-up warns harmlessly.
@@ -112,6 +105,13 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Show how much room the build has
+        run: |
+          # Read-only. Recorded so a memory problem can be diagnosed from the log instead of guessed.
+          free -h
+          echo "CPUs: $(nproc)"
+          grep -E '^(org\.gradle\.jvmargs|kotlin\.daemon\.jvmargs)=' mobile/gradle.properties
+
       - name: Prepare sign-in settings and signing key
         working-directory: mobile
         run: |
@@ -150,14 +150,6 @@ jobs:
           grep "CURRENT_PROJECT_VERSION" "${version_file}"
           test "$(sed -nE 's/^CURRENT_PROJECT_VERSION[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' "${version_file}")" = "${code}"
 
-      - name: Use memory that fits the runner
-        working-directory: mobile
-        run: |
-          # See this job's env block: the upstream values ask for more than a GitHub runner has.
-          sed -i -E "s#^org.gradle.jvmargs=.*#org.gradle.jvmargs=${GRADLE_JVMARGS}#" gradle.properties
-          sed -i -E "s#^kotlin.daemon.jvmargs=.*#kotlin.daemon.jvmargs=${KOTLIN_DAEMON_JVMARGS}#" gradle.properties
-          grep -E '^(org\.gradle\.jvmargs|kotlin\.daemon\.jvmargs)=' gradle.properties
-
       - name: Build APKs
         working-directory: mobile
         run: |
@@ -171,21 +163,18 @@ jobs:
           args=(:androidApp:assembleFullRelease -Pnuvio.android.distribution=full -Pnuvio.android.applicationId=com.nuvio.app.livetv
             -Pnuvio.app.versionName="${version_name}" --stacktrace)
 
-          # First try with the latest Gradle, using the memory sizes set in the step above.
+          # Leave gradle.properties' memory settings alone. Upstream sizes them for this app, and a
+          # smaller Kotlin heap makes the compiler run out of memory (tried Dec 4: the 2 GB heap
+          # turned a 2-minute compile into a 9-minute thrash and an OutOfMemoryError).
+          # First try with the latest Gradle.
           if ./gradlew "${args[@]}"; then
             exit 0
           fi
-          echo "::warning::The build failed with Gradle ${{ steps.gradle.outputs.version }}; trying once more with the pinned Gradle ${FALLBACK_GRADLE} and less memory."
+          echo "::warning::The build failed with Gradle ${{ steps.gradle.outputs.version }}; trying again with the pinned Gradle ${FALLBACK_GRADLE}."
           ./gradlew --stop || true
           pkill -f KotlinCompileDaemon || true
           sed -i -E "s#gradle-[0-9][0-9.]*-(bin|all)\.zip#gradle-${FALLBACK_GRADLE}-\1.zip#" gradle/wrapper/gradle-wrapper.properties
-
-          # Second try: the pinned Gradle with one worker and a smaller Gradle JVM in case the
-          # first attempt ran out of memory. The Kotlin daemon size comes from gradle.properties,
-          # which the step above already lowered.
-          ./gradlew "${args[@]}" \
-            -Dorg.gradle.jvmargs="-Xmx5g -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" \
-            -Dorg.gradle.workers.max=1
+          ./gradlew "${args[@]}"
 
       - name: Rename APKs
         run: |
