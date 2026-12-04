@@ -15,9 +15,16 @@ plist=iosApp/iosApp/Info.plist
 version=iosApp/Configuration/Version.xcconfig
 id=com.wgdively.nuvio.livetv
 
-# Widget first (its ID starts with the app's), then the app itself.
-perl -pi -e "s/com\\.nuvio\\.(media|app)\\.DownloadsWidgetExtension/${id}.DownloadsWidgetExtension/g" "$proj"
-perl -pi -e "s/(PRODUCT_BUNDLE_IDENTIFIER = \"?)com\\.nuvio\\.(media|app)(\"?;)/\${1}${id}\${3}/g" "$proj"
+# Every target gets the same treatment, so a target upstream adds later is handled by this rule
+# rather than by another hard-coded name. Order matters: the longest match first, so the widget's
+# own ID (com.nuvio.app.DownloadsWidgetExtension) is not mistaken for the plain app ID.
+#   1. com.nuvio.app.X / com.nuvio.media.X  ->  com.wgdively.nuvio.livetv.X
+#   2. com.nuvio.app / com.nuvio.media      ->  com.wgdively.nuvio.livetv
+#   3. any other com.nuvio.<name>           ->  com.wgdively.nuvio.livetv.<name>
+#      (upstream has added test targets such as com.nuvio.SubtitleTests)
+perl -pi -e "s/com\\.nuvio\\.(?:media|app)\\./${id}./g" "$proj"
+perl -pi -e "s/(PRODUCT_BUNDLE_IDENTIFIER = \"?)com\\.nuvio\\.(?:media|app)(\"?;)/\${1}${id}\${2}/g" "$proj"
+perl -pi -e "s/(PRODUCT_BUNDLE_IDENTIFIER = \"?)com\\.nuvio\\.([A-Za-z0-9_]+)(\"?;)/\${1}${id}.\${2}\${3}/g" "$proj"
 
 if [[ -n "$team" ]]; then
   perl -pi -e "s/DEVELOPMENT_TEAM = 8QBDZ766S3;/DEVELOPMENT_TEAM = ${team};/g" "$proj"
