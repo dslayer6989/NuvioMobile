@@ -235,9 +235,6 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       PATCH_REF: ${{ inputs.patch_ref || 'dev' }}
-      # The pin travels with the run: the workflow file that builds the Mac half is only on main,
-      # so this job passes the branch and nothing else about the source.
-      NUVIO_MOBILE_COMMIT: ${{ env.NUVIO_MOBILE_COMMIT }}
     steps:
       # The real build lives in live-tv-ios-build.yml. This cheap Linux job starts it and waits.
       # GitHub's Mac runners are often in short supply. "The job was not acquired by Runner of
