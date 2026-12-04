@@ -1,8 +1,8 @@
 diff --git a/androidApp/build.gradle.kts b/androidApp/build.gradle.kts
-index e126f591..da063523 100644
+index ae97ecca..1f9b7563 100644
 --- a/androidApp/build.gradle.kts
 +++ b/androidApp/build.gradle.kts
-@@ -66,7 +66,10 @@ android {
+@@ -67,7 +67,10 @@ android {
      }
  
      defaultConfig {
@@ -408,7 +408,7 @@ index 00000000..8f51d064
 +OTHER DEALINGS IN THE FONT SOFTWARE.
 diff --git a/composeApp/src/commonMain/composeResources/files/licenses/theme-fonts/oswald-OFL.txt b/composeApp/src/commonMain/composeResources/files/licenses/theme-fonts/oswald-OFL.txt
 new file mode 100644
-index 00000000..4d4e319b
+index 00000000..9d0219e9
 --- /dev/null
 +++ b/composeApp/src/commonMain/composeResources/files/licenses/theme-fonts/oswald-OFL.txt
 @@ -0,0 +1,93 @@
@@ -7477,7 +7477,7 @@ index 2b957897..a379c351 100644
                  SearchScreen(
                      modifier = Modifier.fillMaxSize(),
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt
-index 3b1aed79..e0a9178d 100644
+index 5d4bbba0..18dc5b33 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt
 @@ -1,5 +1,17 @@
@@ -7498,20 +7498,22 @@ index 3b1aed79..e0a9178d 100644
  import androidx.compose.animation.ExperimentalSharedTransitionApi
  import androidx.compose.animation.SharedTransitionLayout
  import androidx.compose.animation.core.MutableTransitionState
-@@ -389,7 +401,11 @@ internal fun MainAppContent(
+@@ -392,7 +404,13 @@ internal fun MainAppContent(
          ServerRepository.uiState
-     }.collectAsStateWithLifecycle()
+     }.collectMappedAsState { it.revision }
  
--    LaunchedEffect(appContentGeneration, homeCatalogRefreshKey, serversUiState.revision) {
+-    LaunchedEffect(appContentGeneration, serversRevision) {
 +    // Switching profiles clears the home rows. Profiles that share the same addons keep the same
 +    // refresh key, so this counter makes the rows reload after every switch.
++    // Live TV: the counter is carried over from the Live TV patch. Upstream now collects
++    // AddonRepository.uiState directly, so the counter is this effect's whole key instead.
 +    var profileHomeGeneration by remember { mutableIntStateOf(0) }
 +
-+    LaunchedEffect(appContentGeneration, homeCatalogRefreshKey, serversUiState.revision, profileHomeGeneration) {
++    LaunchedEffect(appContentGeneration, serversRevision, profileHomeGeneration) {
          if (!ownsAppRuntime) return@LaunchedEffect
-         val enabledAddons = addonsUiState.addons.enabledAddons()
-         if (enabledAddons.isWaitingForFirstEnabledManifest()) return@LaunchedEffect
-@@ -414,6 +430,7 @@ internal fun MainAppContent(
+         AddonRepository.uiState
+             .map { state -> buildAddonCatalogRefreshSignature(state.addons) }
+@@ -421,6 +439,7 @@ internal fun MainAppContent(
  
          when (tab) {
              AppScreenTab.Home -> homeScrollToTopRequests.tryEmit(Unit)
@@ -7519,7 +7521,7 @@ index 3b1aed79..e0a9178d 100644
              AppScreenTab.Search -> {
                  searchFocusRequestCount++
                  searchScrollToTopRequests.tryEmit(Unit)
-@@ -871,6 +888,61 @@ internal fun MainAppContent(
+@@ -882,6 +901,61 @@ internal fun MainAppContent(
              navController.navigate(PlayerRoute(launchId = launchId, title = playerLaunch.title))
          }
  
@@ -7581,7 +7583,7 @@ index 3b1aed79..e0a9178d 100644
          fun openExternalStreamUrl(url: String): Boolean {
              val opened = runCatching {
                  uriHandler.openUri(url)
-@@ -1283,7 +1355,11 @@ internal fun MainAppContent(
+@@ -1312,7 +1386,11 @@ internal fun MainAppContent(
              Box(
                  modifier = Modifier
                      .fillMaxSize()
@@ -7594,7 +7596,7 @@ index 3b1aed79..e0a9178d 100644
              ) {
              Box(
                  modifier = Modifier
-@@ -1498,6 +1574,7 @@ internal fun MainAppContent(
+@@ -1532,6 +1610,7 @@ internal fun MainAppContent(
                                  NativeTabBridge.publishTabBarVisible(false)
                                  activateTab(AppScreenTab.Home)
                                  ProfileRepository.selectProfile(profile.profileIndex)
@@ -8470,7 +8472,7 @@ index e15a467d..d6c82c75 100644
              navItemMaxWidth = 150.dp,
              sheetMaxWidth = 520.dp,
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeScreen.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeScreen.kt
-index 854bc91a..40e7ff5f 100644
+index 8e2fe087..3eae5c38 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeScreen.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeScreen.kt
 @@ -1,5 +1,6 @@
@@ -8480,7 +8482,7 @@ index 854bc91a..40e7ff5f 100644
  import androidx.compose.animation.Crossfade
  import androidx.compose.animation.core.tween
  import androidx.compose.foundation.MutatePriority
-@@ -1156,6 +1157,8 @@ fun HomeScreen(
+@@ -1171,6 +1172,8 @@ fun HomeScreen(
                          disintegrationRequest = continueWatchingDisintegrationRequest,
                      )
  
@@ -13286,18 +13288,18 @@ index 00000000..5f853862
 +    }
 +}
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenContent.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenContent.kt
-index 606cab52..b668d647 100644
+index 6481f0d6..9be684ea 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenContent.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenContent.kt
-@@ -153,5 +153,6 @@ internal fun PlayerScreenContent(args: PlayerScreenArgs) {
+@@ -196,5 +196,6 @@ internal fun PlayerScreenContent(args: PlayerScreenArgs) {
+             partyPanelInset = partyPanelInset,
+             dockPartyPanel = dockPartyPanel,
          )
-         runtime.BindPlayerRuntimeEffects()
-         runtime.RenderPlayerRuntimeUi()
 +        runtime.LiveTvPlayerOverlay()
      }
  }
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimePlaybackActions.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimePlaybackActions.kt
-index eb8a6655..2f97fcb6 100644
+index a247e224..7dfc0e8d 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimePlaybackActions.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimePlaybackActions.kt
 @@ -2,6 +2,7 @@ package com.nuvio.app.features.player
@@ -13308,7 +13310,7 @@ index eb8a6655..2f97fcb6 100644
  import com.nuvio.app.features.tmdb.TmdbService
  import com.nuvio.app.features.tracking.TrackingMediaReference
  import com.nuvio.app.features.tracking.TrackingScrobbleAction
-@@ -198,9 +199,10 @@ internal fun PlayerScreenRuntime.snapshotTrackingScrobbleItemInputs(): TrackingS
+@@ -224,9 +225,10 @@ internal fun PlayerScreenRuntime.snapshotTrackingScrobbleItemInputs(): TrackingS
  private fun TrackingScrobbleItemInputs.buildMedia(): TrackingMediaReference =
      buildTrackingMediaReference(
          contentType = contentType,
@@ -13323,10 +13325,10 @@ index eb8a6655..2f97fcb6 100644
          episodeNumber = episodeNumber,
          episodeTitle = episodeTitle,
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeState.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeState.kt
-index b6be2a06..47955d5b 100644
+index 45a890cb..412dad9e 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeState.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeState.kt
-@@ -29,7 +29,10 @@ internal class PlayerScreenRuntime(
+@@ -44,7 +44,10 @@ internal class PlayerScreenRuntime(
  ) {
      var args by mutableStateOf(args)
  
@@ -13338,7 +13340,7 @@ index b6be2a06..47955d5b 100644
      val profileId: Int get() = args.profileId
      val sourceUrl: String get() = args.sourceUrl
      val sourceAudioUrl: String? get() = args.sourceAudioUrl
-@@ -41,7 +44,7 @@ internal class PlayerScreenRuntime(
+@@ -56,7 +59,7 @@ internal class PlayerScreenRuntime(
      val streamSubtitle: String? get() = args.streamSubtitle
      val initialBingeGroup: String? get() = args.initialBingeGroup
      val pauseDescription: String? get() = args.pauseDescription
@@ -13348,17 +13350,17 @@ index b6be2a06..47955d5b 100644
      val background: String? get() = args.background
      val seasonNumber: Int? get() = args.seasonNumber
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeUi.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeUi.kt
-index 88c09d01..8d62e7f1 100644
+index c5984358..d6f2fa95 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeUi.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeUi.kt
-@@ -196,6 +196,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
+@@ -261,6 +261,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                      },
                      onError = { message ->
                          if (!active.value || playbackKey != activePlaybackKey) return@PlatformPlayerSurface
 +                        if (message != null && tryLiveTvFailover()) {
 +                            return@PlatformPlayerSurface
 +                        }
-                         if (message != null && tryRefreshCredentialedSourceAfterError(message)) {
+                         if (message != null && tryRefreshExpiredLinkAfterError(message)) {
                              return@PlatformPlayerSurface
                          }
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/ContentDiscoverySettingsPage.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/ContentDiscoverySettingsPage.kt
@@ -13396,31 +13398,84 @@ index 21d6c666..77e9f2a9 100644
          }
      }
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsModels.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsModels.kt
-index 6bdbbb6f..8d513f27 100644
+index 7d75d36e..4b89a52b 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsModels.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsModels.kt
-@@ -8,6 +8,7 @@ import androidx.compose.material.icons.rounded.Settings
- import androidx.compose.material.icons.rounded.Tune
+@@ -5,6 +5,7 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+ import androidx.compose.material.icons.automirrored.filled.ViewList
+ import androidx.compose.material.icons.automirrored.filled.VolumeUp
+ import androidx.compose.material.icons.filled.Build
++import androidx.compose.material.icons.rounded.LiveTv
+ import androidx.compose.material.icons.filled.Dashboard
+ import androidx.compose.material.icons.filled.Description
+ import androidx.compose.material.icons.filled.Dns
+@@ -32,6 +33,35 @@ import androidx.compose.material.icons.rounded.Notifications
+ import androidx.compose.material.icons.rounded.PlayArrow
+ import androidx.compose.material.icons.rounded.Settings
  import androidx.compose.ui.graphics.vector.ImageVector
- import nuvio.composeapp.generated.resources.Res
++import nuvio.composeapp.generated.resources.Res
++import nuvio.composeapp.generated.resources.compose_settings_category_about
++import nuvio.composeapp.generated.resources.compose_settings_category_general
++import nuvio.composeapp.generated.resources.compose_settings_page_account
++import nuvio.composeapp.generated.resources.compose_settings_page_addons
++import nuvio.composeapp.generated.resources.compose_settings_page_advanced
++import nuvio.composeapp.generated.resources.compose_settings_page_appearance
++import nuvio.composeapp.generated.resources.compose_settings_page_content_discovery
++import nuvio.composeapp.generated.resources.compose_settings_page_continue_watching
++import nuvio.composeapp.generated.resources.compose_settings_page_debrid
++import nuvio.composeapp.generated.resources.compose_settings_page_homescreen
++import nuvio.composeapp.generated.resources.compose_settings_page_integrations
++import nuvio.composeapp.generated.resources.compose_settings_page_licenses_attributions
++import nuvio.composeapp.generated.resources.compose_settings_page_mdblist_ratings
++import nuvio.composeapp.generated.resources.compose_settings_page_media_server
++import nuvio.composeapp.generated.resources.compose_settings_page_media_servers
++import nuvio.composeapp.generated.resources.compose_settings_page_meta_screen
++import nuvio.composeapp.generated.resources.compose_settings_page_notifications
++import nuvio.composeapp.generated.resources.compose_settings_page_playback
++import nuvio.composeapp.generated.resources.compose_settings_page_plugins
++import nuvio.composeapp.generated.resources.compose_settings_page_poster_customization
++import nuvio.composeapp.generated.resources.compose_settings_page_root
++import nuvio.composeapp.generated.resources.compose_settings_page_streams
++import nuvio.composeapp.generated.resources.compose_settings_page_supporters_contributors
++import nuvio.composeapp.generated.resources.compose_settings_page_tmdb_enrichment
++import nuvio.composeapp.generated.resources.compose_settings_page_tracking
++import nuvio.composeapp.generated.resources.compose_settings_page_trakt
 +import nuvio.composeapp.generated.resources.live_tv_settings_page_title
- import nuvio.composeapp.generated.resources.compose_settings_category_about
- import nuvio.composeapp.generated.resources.compose_settings_category_general
- import nuvio.composeapp.generated.resources.compose_settings_page_account
-@@ -132,6 +133,11 @@ internal enum class SettingsPage(
-         category = SettingsCategory.General,
++import nuvio.composeapp.generated.resources.settings_account
+ import nuvio.composeapp.generated.resources.*
+ import org.jetbrains.compose.resources.StringResource
+ 
+@@ -191,6 +221,11 @@ internal enum class SettingsPage(
+         category = SettingsCategory.Watch,
          parentPage = MediaServers,
      ),
 +    LiveTv(
 +        titleRes = Res.string.live_tv_settings_page_title,
-+        category = SettingsCategory.General,
++        category = SettingsCategory.Watch,
 +        parentPage = ContentDiscovery,
 +    ),
      Homescreen(
          titleRes = Res.string.compose_settings_page_homescreen,
-         category = SettingsCategory.General,
+         category = SettingsCategory.Look,
+@@ -235,7 +270,7 @@ internal fun SettingsPage.previousPage(): SettingsPage? = parentPage
+ 
+ internal fun settingsCategoryForName(name: String): SettingsCategory = when (name) {
+     "Account" -> SettingsCategory.You
+-    "General" -> SettingsCategory.Look
++    "Look" -> SettingsCategory.Look
+     "About", "Advanced" -> SettingsCategory.System
+     else -> SettingsCategory.entries.firstOrNull { it.name == name } ?: SettingsCategory.Look
+ }
+@@ -260,6 +295,7 @@ internal val SettingsPage.icon: ImageVector
+         SettingsPage.Plugins -> Icons.Default.Power
+         SettingsPage.MediaServers -> Icons.Default.Dns
+         SettingsPage.MediaServer -> Icons.Default.Dns
++        SettingsPage.LiveTv -> Icons.Rounded.LiveTv
+         SettingsPage.Homescreen -> Icons.Default.Dashboard
+         SettingsPage.MetaScreen -> Icons.Default.Description
+         SettingsPage.Integrations -> Icons.Default.Link
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsScreen.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsScreen.kt
-index a70aa5e0..52fcd729 100644
+index 4aed2f22..1a509658 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsScreen.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsScreen.kt
 @@ -1,5 +1,7 @@
@@ -13430,8 +13485,8 @@ index a70aa5e0..52fcd729 100644
 +
  import com.nuvio.app.core.build.AppFeaturePolicy
  
- import androidx.compose.foundation.background
-@@ -817,7 +819,9 @@ private fun MobileSettingsScreen(
+ import androidx.compose.foundation.layout.Arrangement
+@@ -730,7 +732,9 @@ private fun MobileSettingsScreen(
                      onAddonsClick = onAddonsClick,
                      onPluginsClick = onPluginsClick,
                      onMediaServersClick = { onPageChange(SettingsPage.MediaServers) },
@@ -13441,7 +13496,7 @@ index a70aa5e0..52fcd729 100644
                  SettingsPage.Addons -> addonsSettingsContent()
                  SettingsPage.MediaServers -> mediaServersSettingsContent(
                      isTablet = false,
-@@ -1256,7 +1260,9 @@ private fun TabletSettingsScreen(
+@@ -1132,7 +1136,9 @@ private fun TabletSettingsScreen(
                          onAddonsClick = { openInlinePage(SettingsPage.Addons) },
                          onPluginsClick = { openInlinePage(SettingsPage.Plugins) },
                          onMediaServersClick = { openInlinePage(SettingsPage.MediaServers) },
@@ -13452,19 +13507,19 @@ index a70aa5e0..52fcd729 100644
                      SettingsPage.MediaServers -> mediaServersSettingsContent(
                          isTablet = true,
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsSearch.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsSearch.kt
-index 96f798a5..69e6be17 100644
+index 4bb20dbe..3ac58a06 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsSearch.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsSearch.kt
-@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
+@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.CollectionsBookmark
+ import androidx.compose.material.icons.filled.People
+ import androidx.compose.material.icons.rounded.Close
  import androidx.compose.material.icons.rounded.Search
- import androidx.compose.material.icons.rounded.Style
- import androidx.compose.material.icons.rounded.Tune
 +import androidx.compose.material.icons.rounded.LiveTv
  import androidx.compose.material3.Icon
  import androidx.compose.material3.IconButton
  import androidx.compose.material3.MaterialTheme
-@@ -476,6 +477,47 @@ internal fun settingsSearchEntries(
-             icon = Icons.Rounded.Hub,
+@@ -486,6 +487,47 @@ internal fun settingsSearchEntries(
+             description = stringResource(Res.string.settings_content_discovery_plugins_description),
          )
      }
 +    val liveTvPage = stringResource(Res.string.live_tv_settings_page_title)
@@ -13511,8 +13566,25 @@ index 96f798a5..69e6be17 100644
      addPage(
          page = SettingsPage.Homescreen,
          key = "home-layout",
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/updater/AppUpdaterRepository.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/updater/AppUpdaterRepository.kt
+index f90e8fed..d3b60a4e 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/updater/AppUpdaterRepository.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/updater/AppUpdaterRepository.kt
+@@ -38,9 +38,11 @@ internal object AppUpdaterRepository {
+     }
+ 
+     suspend fun getLatestChannelUpdate(channel: UpdateChannel): Result<AppUpdate> = runCatching {
++        // Live TV releases are published by dslayer6989; NuvioMedia's APKs have no Live TV, so
++        // only dslayer6989's releases are ever offered as an update.
+         val response = httpRequestRaw(
+             method = "GET",
+-            url = "https://api.github.com/repos/NuvioMedia/NuvioMobile/${releasePath(channel)}",
++            url = "https://api.github.com/repos/dslayer6989/NuvioMobile/${releasePath(channel)}",
+             headers = mapOf(
+                 "Accept" to "application/vnd.github+json",
+                 "User-Agent" to "NuvioMobile",
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/watchprogress/WatchProgressRepository.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/watchprogress/WatchProgressRepository.kt
-index 2b861b65..2815615b 100644
+index 6b8af13a..69a0cd99 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/watchprogress/WatchProgressRepository.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/watchprogress/WatchProgressRepository.kt
 @@ -1,5 +1,6 @@
@@ -13522,7 +13594,7 @@ index 2b861b65..2815615b 100644
  import co.touchlab.kermit.Logger
  import com.nuvio.app.core.auth.AuthRepository
  import com.nuvio.app.core.auth.AuthState
-@@ -1255,6 +1256,8 @@ object WatchProgressRepository {
+@@ -1315,6 +1316,8 @@ object WatchProgressRepository {
          persist: Boolean,
          syncRemote: Boolean,
      ) {
@@ -14206,20 +14278,3 @@ index 00000000..18787cdf
 +
 +    private fun Long.toNSDate(): NSDate = NSDate.dateWithTimeIntervalSince1970(this / 1000.0)
 +}
-diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/updater/AppUpdaterRepository.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/updater/AppUpdaterRepository.kt
-index f90e8fe..d3b60a4 100644
---- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/updater/AppUpdaterRepository.kt
-+++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/updater/AppUpdaterRepository.kt
-@@ -38,9 +38,11 @@ internal object AppUpdaterRepository {
-     }
- 
-     suspend fun getLatestChannelUpdate(channel: UpdateChannel): Result<AppUpdate> = runCatching {
-+        // Live TV releases are published by dslayer6989; NuvioMedia's APKs have no Live TV, so
-+        // only dslayer6989's releases are ever offered as an update.
-         val response = httpRequestRaw(
-             method = "GET",
--            url = "https://api.github.com/repos/NuvioMedia/NuvioMobile/${releasePath(channel)}",
-+            url = "https://api.github.com/repos/dslayer6989/NuvioMobile/${releasePath(channel)}",
-             headers = mapOf(
-                 "Accept" to "application/vnd.github+json",
-                 "User-Agent" to "NuvioMobile",

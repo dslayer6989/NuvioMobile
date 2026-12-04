@@ -21,6 +21,10 @@ on:
         description: "Build and test only: do not create a release"
         type: boolean
         default: false
+      patch_ref:
+        description: "Branch holding the Live TV patch (blank means dev)"
+        type: string
+        default: ""
   schedule:
     - cron: "0 9 1 * *"
 
@@ -32,8 +36,11 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # The exact Nuvio Mobile source the Live TV patch was made for.
-  NUVIO_MOBILE_COMMIT: 324afcffb962f1f7df45c5fa951131acec5a15a7
+  # The exact Nuvio Mobile source the Live TV patch was made for. When this moves, the patch has
+  # to be rebuilt for the new commit with .github/livetv/rebuild_patch.py; it only applies to the
+  # commit it was built against.
+  # Last moved: 324afcf -> fc517d1 (Dec 4, 2026, 530 commits of NuvioMedia updates).
+  NUVIO_MOBILE_COMMIT: fc517d12ed0d51da58842f162125b98f7939063c
   # Nuvio's public account server. These MUST stay defined: they are written into local.properties
   # as NUVIO_SUPABASE_URL / NUVIO_SUPABASE_ANON_KEY, and empty values break sign-in.
   NUVIO_API_URL: https://api.nuvio.tv
@@ -50,13 +57,16 @@ jobs:
     env:
       KEYSTORE_BASE64: ${{ secrets.LIVE_TV_KEYSTORE_BASE64 }}
       KEYSTORE_PASSWORD: ${{ secrets.LIVE_TV_KEYSTORE_PASSWORD }}
+      # The branch the patch is read from. "dev" normally; a run can point at another branch with
+      # "Use patch from branch" to test it before it is merged.
+      PATCH_REF: ${{ inputs.patch_ref || 'dev' }}
     steps:
       # Leave persist-credentials at its default: Nuvio's repositories list sub-projects
       # (such as libass-android) without addresses, so git's clean-up warns harmlessly.
       - name: Get the Live TV patch from this repository
         uses: actions/checkout@v6
         with:
-          ref: dev
+          ref: ${{ env.PATCH_REF }}
           path: fork
           sparse-checkout: |
             .github/livetv
@@ -224,6 +234,10 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      PATCH_REF: ${{ inputs.patch_ref || 'dev' }}
+      # The pin travels with the run: the workflow file that builds the Mac half is only on main,
+      # so this job passes the branch and nothing else about the source.
+      NUVIO_MOBILE_COMMIT: ${{ env.NUVIO_MOBILE_COMMIT }}
     steps:
       # The real build lives in live-tv-ios-build.yml. This cheap Linux job starts it and waits.
       # GitHub's Mac runners are often in short supply. "The job was not acquired by Runner of
@@ -239,7 +253,8 @@ jobs:
           start_child() {
             local runner="$1"
             local title="iOS build for run ${parent} on ${runner}"
-            gh workflow run live-tv-ios-build.yml --ref main -f runner="${runner}" -f build_number="${build_number}" -f parent_run="${parent}" >&2
+            gh workflow run live-tv-ios-build.yml --ref main -f runner="${runner}" -f build_number="${build_number}" -f parent_run="${parent}" \
+              -f upstream_commit="${NUVIO_MOBILE_COMMIT}" -f patch_ref="${PATCH_REF}" >&2
             local id=""
             for _ in $(seq 1 30); do
               sleep 5
@@ -366,7 +381,7 @@ jobs:
       - name: Get the Live TV patch from this repository
         uses: actions/checkout@v6
         with:
-          ref: dev
+          ref: ${{ inputs.patch_ref || 'dev' }}
           path: fork
           sparse-checkout: |
             .github/livetv
@@ -465,7 +480,7 @@ jobs:
       - name: Get the release notes
         uses: actions/checkout@v6
         with:
-          ref: dev
+          ref: ${{ inputs.patch_ref || 'dev' }}
           sparse-checkout: |
             .github/livetv/release-notes.md
           sparse-checkout-cone-mode: false

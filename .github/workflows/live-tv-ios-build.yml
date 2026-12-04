@@ -1,7 +1,11 @@
 name: Build Nuvio Live TV iOS (one runner)
 
-# Started by live-tv-mobile-build.yml. Builds the unsigned iOS IPA on the Mac type it is told to use
-# (macos-26 first, macos-15 as the fallback). You normally don't run this by hand.
+# Started by live-tv-mobile-build.yml. Builds the unsigned iOS IPA on the Mac type it is told to
+# use (macos-26 first, macos-15 as the fallback). You normally don't run this by hand.
+#
+# It is always started with --ref main, so it can only use inputs main already declares: whatever
+# else the build needs (the pinned Nuvio commit, which branch holds the patch) arrives as an input
+# rather than being read from this file.
 
 run-name: iOS build for run ${{ inputs.parent_run }} on ${{ inputs.runner }}
 
@@ -22,12 +26,23 @@ on:
         description: ID of the main run that started this one
         required: true
         type: string
+      upstream_commit:
+        description: NuvioMedia/NuvioMobile commit the patch is built for
+        required: false
+        type: string
+        default: ""
+      patch_ref:
+        description: Branch of this repository that holds the Live TV patch
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 env:
-  NUVIO_MOBILE_COMMIT: 324afcffb962f1f7df45c5fa951131acec5a15a7
+  # Empty means "work it out from the workflow on main", which keeps a plain hand-run working.
+  NUVIO_MOBILE_COMMIT: ${{ inputs.upstream_commit || 'fc517d12ed0d51da58842f162125b98f7939063c' }}
   NUVIO_API_URL: https://api.nuvio.tv
   NUVIO_API_KEY: sb_publishable_1Clq8rlTVACkdcZuqr6_AD__xUUC_EN
 
@@ -51,7 +66,7 @@ jobs:
       - name: Get the Live TV patch from this repository
         uses: actions/checkout@v6
         with:
-          ref: dev
+          ref: ${{ inputs.patch_ref || 'dev' }}
           path: fork
           sparse-checkout: |
             .github/livetv
