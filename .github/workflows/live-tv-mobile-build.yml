@@ -7,11 +7,20 @@ name: Build Nuvio Live TV Mobile
 # Runs by hand, and once a month so the TestFlight build never expires (builds last 90 days).
 # A monthly run only refreshes TestFlight; it doesn't create a GitHub release.
 #
-# The iOS build runs in live-tv-ios-build.yml: it tries macos-26 first and falls back to macos-15
-# if no Mac is free within 10 minutes. A release is only published when Android AND iOS both succeed.
+# The iOS build runs in live-tv-ios-build.yml. GitHub's free Mac runners are often in short
+# supply, and a job that never gets one is failed by GitHub itself ("not acquired by Runner").
+# That is not a problem with our code, so this workflow keeps trying: macos-26, then macos-15,
+# twice over. If a Mac does pick the build up and the build then fails, that is a real failure
+# and it stops at once instead of hiding it behind retries.
+# A release is only published when Android AND iOS both succeed.
 
 on:
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and test only: do not create a release"
+        type: boolean
+        default: false
   schedule:
     - cron: "0 9 1 * *"
 
@@ -36,6 +45,8 @@ jobs:
     name: Android APKs
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
+    # A full build with R8 takes about 10-15 minutes, but keep room for the retry below.
+    timeout-minutes: 90
     env:
       KEYSTORE_BASE64: ${{ secrets.LIVE_TV_KEYSTORE_BASE64 }}
       KEYSTORE_PASSWORD: ${{ secrets.LIVE_TV_KEYSTORE_PASSWORD }}
@@ -94,6 +105,13 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Show how much room the build has
+        run: |
+          # Read-only. Recorded so a memory problem can be diagnosed from the log instead of guessed.
+          free -h
+          echo "CPUs: $(nproc)"
+          grep -E '^(org\.gradle\.jvmargs|kotlin\.daemon\.jvmargs)=' mobile/gradle.properties
+
       - name: Prepare sign-in settings and signing key
         working-directory: mobile
         run: |
@@ -144,6 +162,11 @@ jobs:
           echo "This build is version ${version_name}."
           args=(:androidApp:assembleFullRelease -Pnuvio.android.distribution=full -Pnuvio.android.applicationId=com.nuvio.app.livetv
             -Pnuvio.app.versionName="${version_name}" --stacktrace)
+
+          # Leave gradle.properties' memory settings alone. Upstream sizes them for this app, and a
+          # smaller Kotlin heap makes the compiler run out of memory (tried Dec 4: the 2 GB heap
+          # turned a 2-minute compile into a 9-minute thrash and an OutOfMemoryError).
+          # First try with the latest Gradle.
           if ./gradlew "${args[@]}"; then
             exit 0
           fi
@@ -192,6 +215,8 @@ jobs:
     name: iOS unsigned IPA
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
+    # Up to four child builds can take ~11 minutes to be given up on, plus one real build (~70
+    # minutes, more on an empty cache). GitHub's own limit is 6 hours.
     timeout-minutes: 200
     permissions:
       contents: read
@@ -200,9 +225,12 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      # The real build lives in live-tv-ios-build.yml. This cheap Linux job starts it on macos-26 and,
-      # if no Mac picks it up within 10 minutes, cancels it and starts it again on macos-15.
-      - name: Build on macos-26, or on macos-15 if no Mac is free
+      # The real build lives in live-tv-ios-build.yml. This cheap Linux job starts it and waits.
+      # GitHub's Mac runners are often in short supply. "The job was not acquired by Runner of
+      # type hosted even after multiple attempts" means GitHub failed the job because no Mac was
+      # free; it says nothing about our code, so the watcher tries the next runner type instead of
+      # failing. A build that gets a Mac and then fails is reported as a real failure.
+      - name: Build on a Mac, whoever is free
         run: |
           set -u
           build_number="${GITHUB_RUN_NUMBER}"
@@ -224,40 +252,66 @@ jobs:
 
           job_status() { gh api "repos/${GH_REPO}/actions/runs/$1/jobs" --jq '.jobs[0].status // "queued"'; }
           run_state() { gh run view "$1" --json status,conclusion --jq '.status + " " + (.conclusion // "")'; }
+          # True when the job never reached a Mac: GitHub refused it for lack of capacity.
+          no_mac_was_free() {
+            local annotations
+            annotations="$(gh api "repos/${GH_REPO}/check-runs/$1/annotations" --jq '.[].message' 2>/dev/null || true)"
+            grep -qi "not acquired by Runner" <<<"${annotations}"
+          }
 
-          child="$(start_child macos-26)" || exit 1
-          echo "Started the macos-26 build: https://github.com/${GH_REPO}/actions/runs/${child}"
-          started=false
-          for _ in $(seq 1 30); do
-            sleep 20
-            st="$(job_status "${child}")"
-            state="$(run_state "${child}")"
-            echo "macos-26 job: ${st} (run: ${state})"
-            if [[ "${st}" == "in_progress" ]]; then started=true; break; fi
-            if [[ "${state}" == completed* ]]; then break; fi
-          done
-
-          if [[ "${started}" != true ]] && [[ "$(run_state "${child}")" != completed\ success ]]; then
-            if [[ "$(run_state "${child}")" != completed* ]]; then
-              echo "No macos-26 Mac became free in 10 minutes. Cancelling it and using macos-15."
+          # Waits for one child run. Sets got_mac=true if a Mac actually picked the job up.
+          wait_for_child() {
+            local child="$1"
+            local started=false
+            for _ in $(seq 1 30); do
+              sleep 20
+              local st state
+              st="$(job_status "${child}")"
+              state="$(run_state "${child}")"
+              echo "${CHILD_RUNNER:-} job: ${st} (run: ${state})"
+              if [[ "${st}" == "in_progress" ]]; then started=true; break; fi
+              if [[ "${state}" == completed* ]]; then break; fi
+            done
+            if [[ "${started}" != true ]] && [[ "$(run_state "${child}")" != completed* ]]; then
+              echo "No ${CHILD_RUNNER:-} Mac became free in 10 minutes. Trying the next runner."
               gh run cancel "${child}" || true
               for _ in $(seq 1 30); do [[ "$(run_state "${child}")" == completed* ]] && break; sleep 10; done
             fi
-            if [[ "$(run_state "${child}")" != completed\ success ]]; then
-              child="$(start_child macos-15)" || exit 1
-              echo "Started the macos-15 build: https://github.com/${GH_REPO}/actions/runs/${child}"
-            fi
-          fi
+            echo "Waiting for run ${child} to finish."
+            while true; do
+              state="$(run_state "${child}")"
+              [[ "${state}" == completed* ]] && break
+              sleep 60
+            done
+            echo "Finished: ${state}"
+            GOT_MAC="${started}"
+            FINAL_STATE="${state}"
+          }
 
-          echo "Waiting for run ${child} to finish."
-          while true; do
-            state="$(run_state "${child}")"
-            [[ "${state}" == completed* ]] && break
-            sleep 60
+          for attempt in 1 2; do
+            for runner in macos-26 macos-15; do
+              CHILD_RUNNER="${runner}"
+              child="$(start_child "${runner}")" || exit 1
+              echo "Started the ${runner} build (attempt ${attempt}): https://github.com/${GH_REPO}/actions/runs/${child}"
+              wait_for_child "${child}"
+              if [[ "${GOT_MAC}" == true ]]; then break 2; fi
+              if [[ "${FINAL_STATE}" != "completed failure" ]] || ! no_mac_was_free "$(gh run view "${child}" --json jobs --jq '.jobs[0].databaseId')"; then
+                break 2
+              fi
+              echo "GitHub refused ${runner} for lack of free Macs, not because of the build. Trying again."
+            done
           done
-          echo "Finished: ${state}"
+
           echo "${child}" > child-run-id.txt
-          [[ "${state}" == "completed success" ]] || { echo "::error::The iOS build did not succeed (${state})."; exit 1; }
+          if [[ "${FINAL_STATE}" != "completed success" ]]; then
+            last_job="$(gh run view "${child}" --json jobs --jq '.jobs[0].databaseId')"
+            if no_mac_was_free "${last_job}"; then
+              echo "::error::No Mac runner was free for this build, four times over about 40 minutes (macos-26 and macos-15, twice each). That is GitHub's Mac capacity, not the app. Run this workflow again later."
+            else
+              echo "::error::The iOS build did not succeed (${FINAL_STATE}). See run ${child}."
+            fi
+            exit 1
+          fi
           mkdir -p dist
           gh run download "${child}" -n ios -D dist
           ls -la dist
@@ -403,8 +457,9 @@ jobs:
   publish:
     name: Publish release
     needs: [android, ios]
-    # Only publish when both Android and iOS built, so a release is never half empty.
-    if: ${{ success() && github.event_name != 'schedule' }}
+    # Only publish when both Android and iOS built, so a release is never half empty. A run started
+    # with "dry_run" builds and tests everything but leaves no release behind.
+    if: ${{ success() && github.event_name != 'schedule' && !inputs.dry_run }}
     runs-on: ubuntu-24.04
     steps:
       - name: Get the release notes
