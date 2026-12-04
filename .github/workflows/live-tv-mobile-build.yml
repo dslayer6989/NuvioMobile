@@ -302,6 +302,13 @@ jobs:
             echo "Finished: ${state}"
             GOT_MAC="${started}"
             FINAL_STATE="${state}"
+            # A child we cancelled ourselves (because no Mac picked it up) ends as
+            # "completed cancelled", so both outcomes mean the same thing: no Mac was available.
+            if [[ "${started}" != true ]]; then
+              NO_MAC=true
+            else
+              NO_MAC=false
+            fi
           }
 
           for attempt in 1 2; do
@@ -311,17 +318,19 @@ jobs:
               echo "Started the ${runner} build (attempt ${attempt}): https://github.com/${GH_REPO}/actions/runs/${child}"
               wait_for_child "${child}"
               if [[ "${GOT_MAC}" == true ]]; then break 2; fi
-              if [[ "${FINAL_STATE}" != "completed failure" ]] || ! no_mac_was_free "$(gh run view "${child}" --json jobs --jq '.jobs[0].databaseId')"; then
-                break 2
+              # Also believe GitHub's own annotation, in case the job was refused before starting.
+              if [[ "${NO_MAC}" == true ]] || no_mac_was_free "$(gh run view "${child}" --json jobs --jq '.jobs[0].databaseId')"; then
+                echo "No ${runner} Mac was free, not a build problem. Trying again."
+                continue
               fi
-              echo "GitHub refused ${runner} for lack of free Macs, not because of the build. Trying again."
+              break 2
             done
           done
 
           echo "${child}" > child-run-id.txt
           if [[ "${FINAL_STATE}" != "completed success" ]]; then
             last_job="$(gh run view "${child}" --json jobs --jq '.jobs[0].databaseId')"
-            if no_mac_was_free "${last_job}"; then
+            if [[ "${NO_MAC}" == true ]] || no_mac_was_free "${last_job}"; then
               echo "::error::No Mac runner was free for this build, four times over about 40 minutes (macos-26 and macos-15, twice each). That is GitHub's Mac capacity, not the app. Run this workflow again later."
             else
               echo "::error::The iOS build did not succeed (${FINAL_STATE}). See run ${child}."
