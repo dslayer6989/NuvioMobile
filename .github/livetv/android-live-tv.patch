@@ -13507,18 +13507,10 @@ index 4aed2f22..1a509658 100644
                      SettingsPage.MediaServers -> mediaServersSettingsContent(
                          isTablet = true,
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsSearch.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsSearch.kt
-index 4bb20dbe..3ac58a06 100644
+index 4bb20dbe..01cba7f9 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsSearch.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsSearch.kt
-@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.CollectionsBookmark
- import androidx.compose.material.icons.filled.People
- import androidx.compose.material.icons.rounded.Close
- import androidx.compose.material.icons.rounded.Search
-+import androidx.compose.material.icons.rounded.LiveTv
- import androidx.compose.material3.Icon
- import androidx.compose.material3.IconButton
- import androidx.compose.material3.MaterialTheme
-@@ -486,6 +487,47 @@ internal fun settingsSearchEntries(
+@@ -486,6 +486,42 @@ internal fun settingsSearchEntries(
              description = stringResource(Res.string.settings_content_discovery_plugins_description),
          )
      }
@@ -13528,7 +13520,6 @@ index 4bb20dbe..3ac58a06 100644
 +        key = "live-tv",
 +        title = liveTvPage,
 +        description = stringResource(Res.string.live_tv_settings_entry_description),
-+        icon = Icons.Rounded.LiveTv,
 +    )
 +    addRow(
 +        page = SettingsPage.LiveTv,
@@ -13536,7 +13527,6 @@ index 4bb20dbe..3ac58a06 100644
 +        title = stringResource(Res.string.live_tv_settings_refresh),
 +        pageLabel = liveTvPage,
 +        section = stringResource(Res.string.live_tv_settings_section_addon),
-+        icon = Icons.Rounded.LiveTv,
 +    )
 +    addRow(
 +        page = SettingsPage.LiveTv,
@@ -13544,7 +13534,6 @@ index 4bb20dbe..3ac58a06 100644
 +        title = stringResource(Res.string.live_tv_settings_remove),
 +        pageLabel = liveTvPage,
 +        section = stringResource(Res.string.live_tv_settings_section_addon),
-+        icon = Icons.Rounded.LiveTv,
 +    )
 +    addRow(
 +        page = SettingsPage.LiveTv,
@@ -13552,7 +13541,6 @@ index 4bb20dbe..3ac58a06 100644
 +        title = stringResource(Res.string.live_tv_settings_clear_favorites),
 +        pageLabel = liveTvPage,
 +        section = stringResource(Res.string.live_tv_settings_section_lists),
-+        icon = Icons.Rounded.LiveTv,
 +    )
 +    addRow(
 +        page = SettingsPage.LiveTv,
@@ -13560,7 +13548,6 @@ index 4bb20dbe..3ac58a06 100644
 +        title = stringResource(Res.string.live_tv_settings_clear_recents),
 +        pageLabel = liveTvPage,
 +        section = stringResource(Res.string.live_tv_settings_section_lists),
-+        icon = Icons.Rounded.LiveTv,
 +    )
 +
      addPage(
